@@ -1,8 +1,12 @@
+# RoPEとマルチヘッドアテンションを実装し、直接実行時に出力形状を確認するファイルです。
+# import時にはデモを実行せず、__main__でのみモデルを構築します。
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 
+# RoPEは、位置に応じた回転でQとKに位置情報を与える層です。
 class RoPE(nn.Module):
     def __init__(self, theta, key_dim, max_context_len):
         super().__init__()
@@ -22,6 +26,7 @@ class RoPE(nn.Module):
         self.register_buffer("sin_cache", sin)
 
     def forward(self, x):
+        # xの形状は (バッチサイズ, ヘッド数, トークン数, key_dim) です。
         batch_size, num_head, context_len, key_dim = x.shape
 
         # 入力の型を保存し、float32で計算
@@ -45,6 +50,7 @@ class RoPE(nn.Module):
 
         return out.to(input_dtype)  # 元の型に戻す
 
+# MultiHeadAttentionは、複数ヘッドでQ/K/Vを作り、因果マスク付きAttentionを計算します。
 class MultiHeadAttention(nn.Module):
     def __init__(self, embed_dim, n_head, head_dim, rope=None):
         super().__init__()
@@ -60,6 +66,7 @@ class MultiHeadAttention(nn.Module):
         self.rope = rope
 
     def forward(self, x):
+        # xの形状は (バッチサイズ, トークン数, 埋め込み次元) です。
         B, C, E = x.shape
         H, D = self.n_head, self.head_dim
 
@@ -67,6 +74,7 @@ class MultiHeadAttention(nn.Module):
         K = self.W_k(x)
         V = self.W_v(x)
 
+        # Q/K/Vを (バッチサイズ, ヘッド数, トークン数, head_dim) に整えます。
         Q = Q.view(B, C, H, D).transpose(1, 2)
         K = K.view(B, C, H, D).transpose(1, 2)
         V = V.view(B, C, H, D).transpose(1, 2)
@@ -76,6 +84,7 @@ class MultiHeadAttention(nn.Module):
             Q = self.rope(Q)
             K = self.rope(K)
 
+        # QとKの内積をスケールし、因果マスクとsoftmaxで注意重みを作ります。
         scores = torch.matmul(Q, K.transpose(-2, -1))
         scores = scores / (D ** 0.5)
 
@@ -85,27 +94,30 @@ class MultiHeadAttention(nn.Module):
         weights = F.softmax(scores, dim=-1)
         hidden = torch.matmul(weights, V)
 
+        # 各ヘッドの結果を結合し、元の埋め込み次元に戻します。
         hidden = hidden.transpose(1, 2).contiguous()
         hidden = hidden.view(B, C, H * D)
         output = self.W_o(hidden)
         return output
 
-# ハイパーパラメータ
-embed_dim = 512
-n_head = 8
-head_dim = 64
-theta = 10000
-max_context_len = 1024
+# 直接実行したときだけ、デモ用のモデルと入力を用意します。
+if __name__ == "__main__":
+    # ハイパーパラメータ
+    embed_dim = 512
+    n_head = 8
+    head_dim = 64
+    theta = 10000
+    max_context_len = 1024
 
-# 初期化
-rope = RoPE(theta, head_dim, max_context_len)
-mha = MultiHeadAttention(embed_dim, n_head, head_dim, rope=rope)
+    # 初期化
+    rope = RoPE(theta, head_dim, max_context_len)
+    mha = MultiHeadAttention(embed_dim, n_head, head_dim, rope=rope)
 
-# テスト用データ
-batch_size = 2
-context_len = 10
-x = torch.randn(batch_size, context_len, embed_dim)
+    # テスト用データ
+    batch_size = 2
+    context_len = 10
+    x = torch.randn(batch_size, context_len, embed_dim)
 
-# 順伝播
-output = mha(x)
-print(output.shape)  # (2, 10, 512)
+    # 順伝播
+    output = mha(x)
+    print(output.shape)  # (2, 10, 512)
