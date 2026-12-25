@@ -1,5 +1,5 @@
 # UTF-8のバイト列をBPEでエンコード・デコードするトークナイザです。
-# 入力を前トークンに分割し、学習したペアのマージ規則を適用してトークンID列を作ります。
+# 入力を事前トークンに分割し、学習したペアのマージ規則を適用してトークンID列を作ります。
 # import時には学習やデモを実行しません。
 import regex as re
 from collections import defaultdict
@@ -7,7 +7,7 @@ import pickle
 from tqdm import tqdm
 
 
-# テキストを文字・数字・記号などの規定のパターンで前トークンに分割します。
+# テキストを文字・数字・記号などの規定のパターンで事前トークンに分割します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     return re.findall(pattern, text)
@@ -38,7 +38,7 @@ def merge(ids, pair, new_id):
 def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
     texts = input_text.split(end_token)
 
-    # 各前トークンをUTF-8のバイトID列に変換して学習用の系列にします。
+    # 各事前トークンをUTF-8のバイトID列に変換して学習用の系列にします。
     ids_list = []
     for text in texts:
         for pretoken in pretokenize(text):
@@ -99,7 +99,7 @@ class BPETokenizer:
         return ids
 
     def encode(self, input_text, show_progress=False):
-        # 終了トークンを個別のIDに変換し、通常部分は前トークンごとにエンコードします。
+        # 終了トークンを個別のIDに変換し、通常部分は事前トークンごとにエンコードします。
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)
         all_ids = []

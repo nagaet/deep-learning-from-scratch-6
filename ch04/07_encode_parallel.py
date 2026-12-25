@@ -137,7 +137,7 @@ class BPETokenizer:
 
         return total_tokens
 
-    # 終了トークンを個別のIDに変換し、通常部分は前トークンごとにエンコードします。
+    # 終了トークンを個別のIDに変換し、通常部分は事前トークンごとにエンコードします。
     def encode(self, input_text, show_progress=False):
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)

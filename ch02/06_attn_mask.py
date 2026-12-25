@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# ここのファイルでは、因果マスクを使って未来の位置を見られないAttentionを実装します。
+# このファイルでは、因果マスクを使って未来の位置を見られないAttentionを実装します。
 
 class Attention(nn.Module):
     def __init__(self, embed_dim, key_dim):

@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
-# ここのファイルでは、ReLUとGELUの関数をグラフに描画してPNGに保存します。
+# このファイルでは、ReLUとGELUの関数をグラフに描画してPNGに保存します。
 if __name__ == "__main__":
     # データ生成
     x = np.linspace(-3, 3, 500)

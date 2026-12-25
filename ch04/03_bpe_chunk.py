@@ -1,5 +1,5 @@
 # チャンクに分割してBPE学習を行う版です。終了トークンを目印に境界を調整し、
-# 各チャンクを前トークン化・バイトID化した後、キャッシュを使ってマージ規則を学習します。
+# 各チャンクを事前トークン化・バイトID化した後、キャッシュを使ってマージ規則を学習します。
 # import時は学習せず、スクリプト実行時だけ学習データを読み込みます。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -11,7 +11,7 @@ import regex as re
 from tqdm import tqdm
 
 
-# テキストを正規表現で前トークンに分割し、順に返します。
+# テキストを正規表現で事前トークンに分割し、順に返します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     for m in re.finditer(pattern, text):
@@ -85,7 +85,7 @@ def find_chunk_boundaries(file_path, num_chunks, end_token="<|endoftext|>"):
     # 重複を除去し、ソートして返す
     return sorted(set(chunk_boundaries))
 
-# チャンクを前トークン化・バイトID化し、キャッシュを使ってBPE学習を実行します。
+# チャンクを事前トークン化・バイトID化し、キャッシュを使ってBPE学習を実行します。
 def train_bpe(file_path, vocab_size, end_token="<|endoftext|>"):
     chunk_boundaries = find_chunk_boundaries(file_path, num_chunks=64)
 

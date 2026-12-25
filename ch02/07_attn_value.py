@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# ここのファイルでは、因果マスクと出力変換を加えたAttentionを実装します。
+# このファイルでは、因果マスクと出力変換を加えたAttentionを実装します。
 
 class Attention(nn.Module):
     def __init__(self, embed_dim, key_dim):

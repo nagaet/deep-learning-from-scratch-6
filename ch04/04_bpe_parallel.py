@@ -1,5 +1,5 @@
 # 並列処理でBPE学習を行う版です。終了トークンを目印にファイルを分割し、
-# 各チャンクをプロセスで前トークン化・バイトID化してから、結果を統合して学習します。
+# 各チャンクをプロセスで事前トークン化・バイトID化してから、結果を統合して学習します。
 # import時は学習やファイル保存を行わず、スクリプト実行時だけデモを実行します。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -13,7 +13,7 @@ from tqdm import tqdm
 import pickle
 
 
-# テキストを正規表現で前トークンに分割し、順に返します。
+# テキストを正規表現で事前トークンに分割し、順に返します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     for m in re.finditer(pattern, text):
@@ -87,8 +87,8 @@ def find_chunk_boundaries(file_path, num_chunks, end_token="<|endoftext|>"):
     # 重複を除去し、ソートして返す
     return sorted(set(chunk_boundaries))
 
-# バイト範囲を読み込み、テキストを前トークンに分割して数えます。
-# 戻り値は、各前トークンとその数を対応付けた辞書です。
+# バイト範囲を読み込み、テキストを事前トークンに分割して数えます。
+# 戻り値は、各事前トークンとその数を対応付けた辞書です。
 def pretoken_chunk(args):
     file_path, start, end, end_token = args
     pretoken_counts = defaultdict(int)
@@ -109,7 +109,7 @@ def pretoken_chunk(args):
 
     return pretoken_counts
 
-# チャンクを複数プロセスで前トークン化し、統合後のID列からBPE学習を実行します。
+# チャンクを複数プロセスで事前トークン化し、統合後のID列からBPE学習を実行します。
 def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8, num_chunks=64):
     # ステップ1: チャンクの準備
     chunk_boundaries = find_chunk_boundaries(file_path, num_chunks)

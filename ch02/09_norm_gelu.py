@@ -5,7 +5,7 @@ import torch
 import torch.nn as nn
 from codebot.model import MultiHeadAttention
 
-# ここのファイルでは、正規化、GELU、FFN、Transformerブロックを組み合わせます。
+# このファイルでは、正規化、GELU、FFN、Transformerブロックを組み合わせます。
 
 
 class LayerNorm(nn.Module):

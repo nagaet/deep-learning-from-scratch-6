@@ -10,7 +10,7 @@ from tqdm import tqdm
 import numpy as np
 
 
-# テキストを単語・数字・記号などのパターンで前トークンに分割します。
+# テキストを単語・数字・記号などのパターンで事前トークンに分割します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     for m in re.finditer(pattern, text):
@@ -122,7 +122,7 @@ def pretoken_chunk(args):
 
     return pretoken_counts
 
-# チャンクごとに前トークンを数え、並列処理で集計した後、頻度の高いバイトIDペアを順にマージして学習します。
+# チャンクごとに事前トークンを数え、並列処理で集計した後、頻度の高いバイトIDペアを順にマージして学習します。
 def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8, num_chunks=8):
     # ステップ1: チャンクの準備
     chunk_boundaries = find_chunk_boundaries(file_path, num_chunks)
@@ -166,7 +166,7 @@ def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8,
         # 最頻出ペアを選択
         # best_pair = max(pair_counts, key=pair_counts.get)
         best_pair = max(pair_counts, key=lambda pair: (pair_counts[pair], pair[0], pair[1]))
-        # 256個のバイトIDの後ろにマージIDを割り当てます。
+        # 256個のバイトIDの後にマージIDを割り当てます。
         new_id = 256 + step
         merge_rules[best_pair] = new_id
 
@@ -244,7 +244,7 @@ class BPETokenizer:
         return ids
 
     def encode(self, input_text, show_progress=False):
-        # 終了トークンを専用IDに変換し、通常のテキストは前トークンごとにBPEエンコードします。
+        # 終了トークンを専用IDに変換し、通常のテキストは事前トークンごとにBPEエンコードします。
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)
         all_ids = []

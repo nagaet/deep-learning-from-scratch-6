@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# ここのファイルでは、複数のAttentionヘッドを並列に計算し、結果を一つに戻します。
+# このファイルでは、複数のAttentionヘッドを並列に計算し、結果を一つに戻します。
 # どちらのデモも、スクリプトとして実行したときだけ行います。
 
 if __name__ == "__main__":

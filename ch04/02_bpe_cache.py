@@ -1,4 +1,4 @@
-# BPE学習のキャッシュ版です。前トークン化とバイトID化の後、ペア頻度と
+# BPE学習のキャッシュ版です。事前トークン化とバイトID化の後、ペア頻度と
 # ペアを含むID列をキャッシュし、影響を受けたID列だけを更新して語彙を拡張します。
 # import時は学習せず、スクリプト実行時だけ学習データを読み込みます。
 import os, sys
@@ -10,7 +10,7 @@ import regex as re
 from tqdm import tqdm
 
 
-# テキストを正規表現で前トークンに分割します。
+# テキストを正規表現で事前トークンに分割します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     return re.findall(pattern, text)

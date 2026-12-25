@@ -1,4 +1,4 @@
-# BPE学習の基本版です。テキストを前トークン化してUTF-8のバイトID列に変換し、
+# BPE学習の基本版です。テキストを事前トークン化してUTF-8のバイトID列に変換し、
 # 頻度の高いIDペアを順にマージして語彙を拡張します。
 # import時は関数定義のみを行い、スクリプト実行時だけ学習データを読み込みます。
 import os, sys
@@ -10,7 +10,7 @@ import regex as re
 from tqdm import tqdm
 
 
-# テキストを正規表現で前トークンに分割します。
+# テキストを正規表現で事前トークンに分割します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     return re.findall(pattern, text)
@@ -37,7 +37,7 @@ def merge(ids, pair, new_id):
             i += 1
     return merged_ids
 
-# 前トークンをバイトID列に変換し、頻出ペアを順にマージしてBPE学習を実行します。
+# 事前トークンをバイトID列に変換し、頻出ペアを順にマージしてBPE学習を実行します。
 def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
     # 特殊トークンで分割
     texts = input_text.split(end_token)

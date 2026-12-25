@@ -1,5 +1,5 @@
 # マージ規則を使ってテキストをエンコード・デコードするBPEトークナイザです。
-# 入力を特殊トークンと前トークンに分け、優先度の高いIDペアを順にマージします。
+# 入力を特殊トークンと事前トークンに分け、優先度の高いIDペアを順にマージします。
 # import時はファイルを読み込まず、スクリプト実行時だけデモを実行します。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -60,7 +60,7 @@ class BPETokenizer:
 
         return ids
 
-    # 終了トークンを個別のIDに変換し、通常部分は前トークンごとにエンコードします。
+    # 終了トークンを個別のIDに変換し、通常部分は事前トークンごとにエンコードします。
     def encode(self, input_text, show_progress=False):
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)

@@ -6,7 +6,7 @@ import torch
 import torch.nn as nn
 from codebot.model import Block
 
-# ここのファイルでは、トークンと位置の埋め込みからTransformerブロックを通し、次のトークンの予測に使うロジットを計算します。
+# このファイルでは、トークンと位置の埋め込みからTransformerブロックを通し、次のトークンの予測に使うロジットを計算します。
 
 
 class GPT(nn.Module):
