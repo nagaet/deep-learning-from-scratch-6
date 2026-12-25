@@ -1,3 +1,6 @@
+# チャンクに分割してBPE学習を行う版です。終了トークンを目印に境界を調整し、
+# 各チャンクを前トークン化・バイトID化した後、キャッシュを使ってマージ規則を学習します。
+# import時は学習せず、スクリプト実行時だけ学習データを読み込みます。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.append('.')
@@ -8,11 +11,13 @@ import regex as re
 from tqdm import tqdm
 
 
+# テキストを正規表現で前トークンに分割し、順に返します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     for m in re.finditer(pattern, text):
         yield m.group(0)
 
+# 隣接するIDペアを重み付きで数え、ペア頻度を集計します。
 def count_pairs(ids, weight=1, counts=None):
     if counts is None:
         counts = defaultdict(int)
@@ -21,6 +26,7 @@ def count_pairs(ids, weight=1, counts=None):
         counts[pair] += weight
     return counts
 
+# 対象のIDペアを新しいIDに置き換え、マージ後のID列を返します。
 def merge(ids, pair, new_id):
     merged_ids = []
     i = 0
@@ -33,6 +39,8 @@ def merge(ids, pair, new_id):
             i += 1
     return merged_ids
 
+# ファイルをnum_chunks等分し、各境界を後の終了トークン位置へ移動させます。
+# 戻り値はバイト単位の昇順で、各チャンクの開始位置とファイル終端を含みます。
 def find_chunk_boundaries(file_path, num_chunks, end_token="<|endoftext|>"):
     byte_end_token = end_token.encode("utf-8")
 
@@ -42,6 +50,7 @@ def find_chunk_boundaries(file_path, num_chunks, end_token="<|endoftext|>"):
         file_size = file.tell()
         file.seek(0)
 
+        # 各チャンクの推定バイト長を整数除算で計算します。
         chunk_size = file_size // num_chunks
 
         # チャンクの開始位置を計算（等間隔）
@@ -76,6 +85,7 @@ def find_chunk_boundaries(file_path, num_chunks, end_token="<|endoftext|>"):
     # 重複を除去し、ソートして返す
     return sorted(set(chunk_boundaries))
 
+# チャンクを前トークン化・バイトID化し、キャッシュを使ってBPE学習を実行します。
 def train_bpe(file_path, vocab_size, end_token="<|endoftext|>"):
     chunk_boundaries = find_chunk_boundaries(file_path, num_chunks=64)
 
@@ -103,6 +113,7 @@ def train_bpe(file_path, vocab_size, end_token="<|endoftext|>"):
     # 事前トークンをID列に変換
     ids_counts = {tuple(pretoken.encode("utf-8")): count for pretoken, count in pretoken_counts.items()}
 
+    # 256個のバイトIDと終了トークンIDを除いた分だけマージ規則を作成します。
     num_merges = vocab_size - 256 - 1
     merge_rules = {}
     pair_to_ids = defaultdict(set)  # キャッシュ
@@ -152,6 +163,8 @@ def train_bpe(file_path, vocab_size, end_token="<|endoftext|>"):
     return merge_rules
 
 
-file_path = "storybot/tiny_stories_train.txt"
-vocab_size = 10000  # 語彙サイズの設定
-merge_rules = train_bpe(file_path, vocab_size)
+# スクリプトとして実行した場合だけ、学習データからマージ規則を作成します。
+if __name__ == "__main__":
+    file_path = "storybot/tiny_stories_train.txt"
+    vocab_size = 10000  # 語彙サイズの設定
+    merge_rules = train_bpe(file_path, vocab_size)
