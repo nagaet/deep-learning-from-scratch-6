@@ -46,18 +46,22 @@ class SFTDataset(Dataset):
         response = f"{response}<|endoftext|>"
 
         # トークン化
+        # プロンプトと終了トークン付きの応答を、それぞれトークンID列に変換します。
         prompt_ids = self.tokenizer.encode(prompt)
         response_ids = self.tokenizer.encode(response)
 
         # 入力系列とラベルの作成（プロンプト部分は-100でマスク）
+        # labelsではプロンプトを-100にして、応答部分だけを学習対象にします。
         ids = prompt_ids + response_ids
         labels = [-100] * len(prompt_ids) + response_ids
 
         # 言語モデル用にシフト（入力と正解を1つずらす）
+        # idsとlabelsを1トークンずらし、次のトークンを予測する入力・正解のペアにします。
         ids = ids[:-1]
         labels = labels[1:]
 
         # context_lenに合わせてパディングまたは切り詰め
+        # idsとlabelsを長さcontext_lenの1次元リストに揃え、パディングまたは切り詰めます。
         pad_len = self.context_len - len(ids)
         if pad_len > 0:
             ids = ids + [0] * pad_len  # パディングIDとして0を使用
@@ -96,13 +100,16 @@ if __name__ == "__main__":
         batch_x, batch_y = next(data_iter)
         batch_x, batch_y = batch_x.to(device), batch_y.to(device)
 
+        # logitsは形状 (batch_size, context_len, vocab_size) で、各位置の次のトークンのスコアです。
         logits = model(batch_x)
+        # 全位置のロジットとラベルをflattenし、ignore_index=-100でプロンプトやパディングを損失から除外します。
         loss = F.cross_entropy(
             logits.view(-1, logits.size(-1)),
             batch_y.view(-1),
             ignore_index=-100
         )
 
+        # 勾配を計算してモデルのパラメータを更新します。
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
@@ -119,4 +126,5 @@ if __name__ == "__main__":
     plt.savefig('loss_sft.png')
 
     # モデルの保存
+    # 学習済みのSFTモデルを指定したパスに保存します。
     model.save(sft_model_save_path)
