@@ -1,3 +1,5 @@
+# UTF-8のバイト列をBPEでエンコード・デコードするトークナイザと、学習・ファイル処理を行うファイルです。
+# ファイルを複数のチャンクに分けて前処理とマージ規則の学習を行い、import時にはそれらを実行しません。
 import os
 import pickle
 from multiprocessing import Pool
@@ -8,11 +10,13 @@ from tqdm import tqdm
 import numpy as np
 
 
+# テキストを単語・数字・記号などのパターンで前トークンに分割します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     for m in re.finditer(pattern, text):
         yield m.group(0)
 
+# 隣接するIDのペアを数え、BPE学習で次にマージする候補を集めます。
 def count_pairs(ids, weight=1, counts=None):
     if counts is None:
         counts = defaultdict(int)
@@ -21,6 +25,7 @@ def count_pairs(ids, weight=1, counts=None):
         counts[pair] += weight
     return counts
 
+# 指定したIDペアを新しいIDへ置き換え、マージ後のID列を返します。
 def merge(ids, pair, new_id):
     merged_ids = []
     i = 0
@@ -33,6 +38,7 @@ def merge(ids, pair, new_id):
             i += 1
     return merged_ids
 
+# ファイルをチャンクに分割し、終了トークンをまたがない位置に境界を調整します。
 def find_chunk_boundaries(file_path, num_chunks, end_token="<|endoftext|>"):
     byte_end_token = end_token.encode("utf-8")
 
@@ -116,6 +122,7 @@ def pretoken_chunk(args):
 
     return pretoken_counts
 
+# チャンクごとに前トークンを数え、並列処理で集計した後、頻度の高いバイトIDペアを順にマージして学習します。
 def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8, num_chunks=8):
     # ステップ1: チャンクの準備
     chunk_boundaries = find_chunk_boundaries(file_path, num_chunks)
@@ -141,6 +148,7 @@ def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8,
     ids_counts = {tuple(pretoken.encode("utf-8")): count for pretoken, count in pretoken_counts.items()}
 
 
+    # 256個のバイトIDと終了トークンIDを除いた語彙サイズからマージ回数を計算します。
     num_merges = vocab_size - 256 - 1
     merge_rules = {}
     pair_to_ids = defaultdict(set)  # キャッシュ
@@ -158,6 +166,7 @@ def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8,
         # 最頻出ペアを選択
         # best_pair = max(pair_counts, key=pair_counts.get)
         best_pair = max(pair_counts, key=lambda pair: (pair_counts[pair], pair[0], pair[1]))
+        # 256個のバイトIDの後ろにマージIDを割り当てます。
         new_id = 256 + step
         merge_rules[best_pair] = new_id
 
@@ -189,8 +198,10 @@ def train_bpe(file_path, vocab_size, end_token="<|endoftext|>", num_processes=8,
 
     return merge_rules
 
+# マージ規則から各IDのバイト列を作り、テキストのエンコード・デコードを行うクラスです。
 class BPETokenizer:
     def __init__(self, merge_rules, end_token="<|endoftext|>"):
+        # 256個のバイトIDの後にマージIDと終了トークンIDを割り当て、各IDが表すバイト列を構築します。
         self.merge_rules = merge_rules
         self.end_token = end_token
         self.end_token_id = 256 + len(merge_rules)
@@ -209,6 +220,7 @@ class BPETokenizer:
         return BPETokenizer(merge_rules)
 
     def _encode_text(self, text):
+        # テキストをUTF-8バイトID列に変換し、優先度の高いマージ規則を順に適用してBPEエンコードします。
         ids = list(text.encode("utf-8"))
 
         def get_merge_priority(pair):
@@ -232,6 +244,7 @@ class BPETokenizer:
         return ids
 
     def encode(self, input_text, show_progress=False):
+        # 終了トークンを専用IDに変換し、通常のテキストは前トークンごとにBPEエンコードします。
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)
         all_ids = []
@@ -272,6 +285,7 @@ class BPETokenizer:
     def encode_file(self, file_path, output_file,
                                     num_processes=4, num_chunks=64,
                                    cache_dir="bpe_cache"):
+        # ファイルをチャンクに分けて並列エンコードし、結果をmemmapへ書き込んでトークン数を返します。
 
         # キャッシュディレクトリの準備
         os.makedirs(cache_dir, exist_ok=True)
@@ -300,6 +314,7 @@ class BPETokenizer:
             total_tokens = sum(token_counts)
 
             # ステップ3: memmapファイルを作成
+            # 出力は (total_tokens,) のuint16配列で、各チャンクの結果を順に書き込みます。
             dtype = np.uint16
             arr = np.memmap(output_file, dtype=dtype, mode='w+', shape=(total_tokens,))
 
@@ -321,6 +336,7 @@ class BPETokenizer:
         return total_tokens
 
     def decode(self, ids):
+        # 各トークンIDに対応するバイト列を連結し、UTF-8でデコードしてテキストに戻します。
         byte_list = [self.id_to_bytes[i] for i in ids]
         text_bytes = b"".join(byte_list)
         text = text_bytes.decode("utf-8", errors="replace")

@@ -1,14 +1,20 @@
+# TransformerベースのGPTモデルを定義するファイルです。
+# トークンIDを埋め込み、RoPE付きの注意とSwiGLUフィードフォワードで処理し、語彙サイズ分のロジットを返します。
+# import時にはデモ用のモデルを構築せず、クラス定義だけを行います。
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 
+# 回転位置埋め込み（RoPE）を計算する層です。
+# 入力は (B, H, C, D) で、位置に応じた角度を使って最後のD次元を回転させます。
 class RoPE(nn.Module):
     def __init__(self, theta, key_dim, max_context_len):
         super().__init__()
         assert key_dim % 2 == 0
         half = key_dim // 2
 
+        # 周波数と位置から回転角度を計算し、cos/sinを (max_context_len, half) で保持します。
         half_ids = torch.arange(0, half)
         inv_freq = 1.0 / (theta ** ( (2.0 * half_ids) / key_dim ))  # (half,)
 
@@ -22,6 +28,7 @@ class RoPE(nn.Module):
         self.register_buffer("sin_cache", sin)
 
     def forward(self, x, offset=0):
+        # offsetを加えた位置のcos/sinを使い、入力 (B, H, C, D) の各位置を回転させます。
         batch_size, num_head, context_len, key_dim = x.shape
 
         # 入力の型を保存し、float32で計算
@@ -47,6 +54,8 @@ class RoPE(nn.Module):
 
         return out.to(input_dtype)  # 元の型に戻す
 
+# 複数ヘッドの因果自己注意を行う層です。
+# KV-Cacheを使うと、過去のKeyとValueを保持したまま次のトークンを生成できます。
 class MultiHeadAttention(nn.Module):
     def __init__(self, embed_dim, n_head, head_dim, rope=None):
         super().__init__()
@@ -67,6 +76,7 @@ class MultiHeadAttention(nn.Module):
         self.cache_offset = 0  # 現在のキャッシュ位置を追跡
 
     def forward(self, x, use_cache=False):
+        # 入力は (B, C, E)。Q/K/Vを (B, H, C, D) に整形して注意を計算します。
         B, C, E = x.shape
         H, D = self.n_head, self.head_dim
 
@@ -88,6 +98,8 @@ class MultiHeadAttention(nn.Module):
                 K = self.rope(K)
 
         # KV-Cacheの処理
+        # 初回はK/Vを保存し、2回目以降は系列次元（dim=2）に新しいK/Vを連結します。
+        # cache_offsetは次のトークンの位置を表し、clear_cacheでキャッシュと位置を初期化します。
         if use_cache:
             # Prefill（初回）かDecode（2回目以降）かを判定
             is_first_call = (self.k_cache is None)
@@ -109,6 +121,7 @@ class MultiHeadAttention(nn.Module):
             V = self.v_cache
 
         # 通常のAttention計算
+        # QとKの内積から注意スコアを (B, H, C, K) で計算し、Dの平方根で割ってスケールをそろえます。
         scores = torch.matmul(Q, K.transpose(-2, -1))
         scores = scores / (D ** 0.5)
 
@@ -121,8 +134,9 @@ class MultiHeadAttention(nn.Module):
             scores = scores.masked_fill(mask == 0, float('-inf'))
 
         weights = F.softmax(scores, dim=-1)
-        hidden = torch.matmul(weights, V)
+        hidden = torch.matmul(weights, V)  # (B, H, C, D)
 
+        # 各ヘッドの出力を結合し、出力は (B, C, E) に戻します。
         hidden = hidden.transpose(1, 2).contiguous()
         hidden = hidden.view(B, C, H * D)
         output = self.W_o(hidden)
@@ -137,6 +151,8 @@ class MultiHeadAttention(nn.Module):
 def silu(x):
     return x * torch.sigmoid(x)
 
+# SwiGLUフィードフォワード層です。
+# 入力 (B, C, x_dim) を隠れ次元に射影し、SiLU(a) * b を計算して x_dim 次元に戻します。
 class SwiGLU(nn.Module):
     def __init__(self, x_dim, hidden_dim=None):
         super().__init__()
@@ -148,6 +164,7 @@ class SwiGLU(nn.Module):
         self.O = nn.Linear(hidden_dim, x_dim, bias=False)
 
     def forward(self, x):
+        # a/b/gatedは (B, C, hidden_dim) のテンソルです。
         a = self.W(x)
         b = self.V(x)
 
@@ -155,6 +172,7 @@ class SwiGLU(nn.Module):
         out = self.O(gated)
         return out
 
+# 自己注意とSwiGLUを残差接続で組み合わせたTransformerブロックです。
 class Block(nn.Module):
     def __init__(self, embed_dim, n_head, ff_dim, rope=None):
         super().__init__()
@@ -165,6 +183,7 @@ class Block(nn.Module):
         self.ffn = SwiGLU(embed_dim, ff_dim)
 
     def forward(self, x, use_cache=False):
+        # 入出力は (B, C, E)。RMSNorm、注意、SwiGLU、残差接続の順に処理します。
         x = x + self.attn(self.norm1(x), use_cache=use_cache)
         x = x + self.ffn(self.norm2(x))
         return x
@@ -174,6 +193,7 @@ class Block(nn.Module):
         self.attn.clear_cache()
 
 
+# トークン埋め込みからロジットまでを構成するGPTモデルです。
 class GPT(nn.Module):
     def __init__(self, vocab_size, max_context_len, embed_dim, n_head, n_layer, ff_dim, theta=10000):
         super().__init__()
@@ -209,6 +229,7 @@ class GPT(nn.Module):
             torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
     def forward(self, ids, use_cache=False):
+        # idsは (B, C)、埋め込み後に (B, C, E)。各Blockを通過し、出力は (B, C, vocab_size) です。
         x = self.embed(ids)
         for block in self.blocks:
             x = block(x, use_cache=use_cache)
@@ -249,6 +270,7 @@ class GPT(nn.Module):
         return model
 
     def clear_cache(self):
+        # 各BlockのAttentionキャッシュと位置情報を初期化します。
         for block in self.blocks:
             block.clear_cache()
 
