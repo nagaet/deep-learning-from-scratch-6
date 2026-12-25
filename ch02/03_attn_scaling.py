@@ -1,5 +1,7 @@
 import torch
 import torch.nn.functional as F
+import numpy as np
+import matplotlib.pyplot as plt
 
 # このファイルでは、内積とスケーリングがソフトマックスの分布に与える影響を確認します。
 if __name__ == "__main__":
@@ -7,9 +9,6 @@ if __name__ == "__main__":
     y = F.softmax(x, dim=0)
     print(y)
 
-
-    import numpy as np
-    import matplotlib.pyplot as plt
 
     d = 10
 
