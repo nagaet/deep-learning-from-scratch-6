@@ -1,3 +1,5 @@
+> このリポジトリは、https://github.com/oreilly-japan/deep-learning-from-scratch-6 を個人学習用に複製したものです。
+
 ゼロから作る Deep Learning ❻ —LLM編
 =============================
 
