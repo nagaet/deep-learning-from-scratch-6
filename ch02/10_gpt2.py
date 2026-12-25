@@ -6,6 +6,8 @@ import torch
 import torch.nn as nn
 from codebot.model import Block
 
+# ここのファイルでは、トークンと位置の埋め込みからTransformerブロックを通し、次のトークンの予測に使うロジットを計算します。
+
 
 class GPT(nn.Module):
     def __init__(self, vocab_size, max_context_len, embed_dim, n_head, n_layer, ff_dim, dropout_rate):
@@ -62,7 +64,7 @@ class GPT(nn.Module):
             x = block(x)
         x = self.norm(x)
 
-        # 出力
+        # 出力: 各位置の次のトークンに対するスコアで、形状は(B, C, vocab_size)
         logits = self.unembed(x)  # (B, C, vocab_size)
         return logits
 
@@ -99,19 +101,20 @@ class GPT(nn.Module):
         return model
 
 
-vocab_size = 1000
-max_context_len = 256
-embed_dim = 384
-n_head = 6
-n_layer = 6
-ff_dim = 4 * embed_dim
-dropout_rate = 0.1
+if __name__ == "__main__":
+    vocab_size = 1000
+    max_context_len = 256
+    embed_dim = 384
+    n_head = 6
+    n_layer = 6
+    ff_dim = 4 * embed_dim
+    dropout_rate = 0.1
 
-# モデルを作成
-model = GPT(vocab_size, max_context_len, embed_dim, n_head,
-             n_layer, ff_dim, dropout_rate)
+    # モデルを作成
+    model = GPT(vocab_size, max_context_len, embed_dim, n_head,
+                 n_layer, ff_dim, dropout_rate)
 
-# 動作テスト
-dummy_input = torch.randint(0, vocab_size, (1, max_context_len))
-logits = model(dummy_input)
-print(f"出力形状: {logits.shape}")
+    # 動作テスト
+    dummy_input = torch.randint(0, vocab_size, (1, max_context_len))
+    logits = model(dummy_input)
+    print(f"出力形状: {logits.shape}")

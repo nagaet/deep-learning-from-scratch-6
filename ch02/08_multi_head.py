@@ -2,47 +2,52 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-B = 2   # バッチサイズ（batch_size）
-C = 4   # コンテキスト長（context_len）
-E = 16  # 埋め込みの次元数（embed_dim）
-H = 3   # ヘッド数（n_head）
-D = 8   # ヘッドの次元数（head_dim）
+# ここのファイルでは、複数のAttentionヘッドを並列に計算し、結果を一つに戻します。
+# どちらのデモも、スクリプトとして実行したときだけ行います。
 
-# 入力テンソル
-x = torch.randn(B, C, E)
+if __name__ == "__main__":
+    B = 2   # バッチサイズ（batch_size）
+    C = 4   # コンテキスト長（context_len）
+    E = 16  # 埋め込みの次元数（embed_dim）
+    H = 3   # ヘッド数（n_head）
+    D = 8   # ヘッドの次元数（head_dim）
 
-# 効率的な実装：全ヘッド分の重みを一つの行列にまとめる
-W_q = nn.Linear(E, H*D, bias=False)
-W_k = nn.Linear(E, H*D, bias=False)
-W_v = nn.Linear(E, H*D, bias=False)
+    # 入力テンソル
+    x = torch.randn(B, C, E)
 
-Q = W_q(x)  # (B, C, H*D)
-K = W_k(x)  # (B, C, H*D)
-V = W_v(x)  # (B, C, H*D)
+    # 効率的な実装：全ヘッド分の重みを一つの行列にまとめる
+    W_q = nn.Linear(E, H*D, bias=False)
+    W_k = nn.Linear(E, H*D, bias=False)
+    W_v = nn.Linear(E, H*D, bias=False)
 
-# 形状の変換
-Q = Q.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
-K = K.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
-V = V.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
+    Q = W_q(x)  # (B, C, H*D)
+    K = W_k(x)  # (B, C, H*D)
+    V = W_v(x)  # (B, C, H*D)
 
-scores = torch.matmul(Q, K.transpose(-2, -1))  # (B, H, C, C)
-scores = scores / (D ** 0.5)
+    # 各ヘッドに分割して並べ替え
+    Q = Q.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
+    K = K.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
+    V = V.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
 
-# マスク処理
-mask = torch.tril(torch.ones(C, C, device=scores.device))
-scores = scores.masked_fill(mask == 0, float('-inf'))
+    scores = torch.matmul(Q, K.transpose(-2, -1))  # (B, H, C, C)
+    # ヘッドの次元数 D の平方根で割ってスケーリングします。
+    scores = scores / (D ** 0.5)
 
-# Attention重み
-weights = F.softmax(scores, dim=-1)  # (B, H, C, C)
-hidden = torch.matmul(weights, V)   # (B, H, C, D)
+    # 因果マスクを適用し、未来の位置へのAttentionを禁止します。
+    mask = torch.tril(torch.ones(C, C, device=scores.device))
+    scores = scores.masked_fill(mask == 0, float('-inf'))
 
-# 形状変換: (B, H, C, D) → (B, C, H*D)
-hidden = hidden.transpose(1, 2)  # (B, C, H, D)
-hidden = hidden.contiguous().view(B, C, H*D)  # (B, C, H*D)
+    # Attention重み
+    weights = F.softmax(scores, dim=-1)  # (B, H, C, C)
+    hidden = torch.matmul(weights, V)   # (B, H, C, D)
 
-# 出力変換: (B, C, H*D) → (B, C, E)
-W_o = nn.Linear(H*D, E, bias=False)
-output = W_o(hidden)  # (B, C, E)
+    # ヘッドの結合: (B, H, C, D) → (B, C, H*D)
+    hidden = hidden.transpose(1, 2)  # (B, C, H, D)
+    hidden = hidden.contiguous().view(B, C, H*D)  # (B, C, H*D)
+
+    # 出力変換: (B, C, H*D) → (B, C, E)
+    W_o = nn.Linear(H*D, E, bias=False)
+    output = W_o(hidden)  # (B, C, E)
 
 
 class MultiHeadAttention(nn.Module):
@@ -52,6 +57,7 @@ class MultiHeadAttention(nn.Module):
         self.head_dim = head_dim
         E, H, D = embed_dim, n_head, head_dim
 
+        # 全ヘッド分のQ, K, Vと出力変換の行列です。
         self.W_q = nn.Linear(E, H*D, bias=False)
         self.W_k = nn.Linear(E, H*D, bias=False)
         self.W_v = nn.Linear(E, H*D, bias=False)
@@ -70,15 +76,16 @@ class MultiHeadAttention(nn.Module):
         K = self.W_k(x)
         V = self.W_v(x)
 
-        # 各ヘッドに分割して並べ替え
+        # 各ヘッドに分割して並べ替え: (B, C, H*D) → (B, H, C, D)
         Q = Q.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
         K = K.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
         V = V.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
 
         scores = torch.matmul(Q, K.transpose(-2, -1))  # (B, H, C, C)
+        # ヘッドの次元数 D の平方根で割ってスケーリングします。
         scores = scores / (D ** 0.5)
 
-        # マスク処理
+        # 因果マスクを適用し、未来の位置へのAttentionを禁止します。
         mask = torch.tril(torch.ones(C, C, device=scores.device))
         scores = scores.masked_fill(mask == 0, float('-inf'))
 
@@ -95,19 +102,21 @@ class MultiHeadAttention(nn.Module):
 
         return output
 
-# 使用例
-embed_dim = 512
-n_head = 8
-head_dim = 64
 
-mha = MultiHeadAttention(embed_dim, n_head, head_dim)
+if __name__ == "__main__":
+    # 使用例
+    embed_dim = 512
+    n_head = 8
+    head_dim = 64
 
-# テスト用データ
-batch_size = 2
-context_len = 10
-x = torch.randn(batch_size, context_len, embed_dim)
+    mha = MultiHeadAttention(embed_dim, n_head, head_dim)
 
-# 実行
-output = mha(x)
-print(f"入力形状: {x.shape}")       # (2, 10, 512)
-print(f"出力形状: {output.shape}") # (2, 10, 512)
+    # テスト用データ
+    batch_size = 2
+    context_len = 10
+    x = torch.randn(batch_size, context_len, embed_dim)
+
+    # 実行
+    output = mha(x)
+    print(f"入力形状: {x.shape}")       # (2, 10, 512)
+    print(f"出力形状: {output.shape}") # (2, 10, 512)

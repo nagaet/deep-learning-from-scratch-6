@@ -2,9 +2,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+# ここのファイルでは、因果マスクと出力変換を加えたAttentionを実装します。
+
 class Attention(nn.Module):
     def __init__(self, embed_dim, key_dim):
         super().__init__()
+        # Q, K, Vを生成し、計算結果を出力次元に戻す変換行列です。
         self.W_q = nn.Linear(embed_dim, key_dim, bias=False)
         self.W_k = nn.Linear(embed_dim, key_dim, bias=False)
         self.W_v = nn.Linear(embed_dim, key_dim, bias=False)
@@ -12,15 +15,18 @@ class Attention(nn.Module):
         self.key_dim = key_dim
 
     def forward(self, x):
+        # Qはクエリ、Kはキー、Vは値です。
         Q = self.W_q(x)
         K = self.W_k(x)
         V = self.W_v(x)
 
         K_t = K.transpose(-2, -1)
         scores = torch.matmul(Q, K_t)
+        # key_dimの平方根で割ってスケーリングします。
         scores = scores / (self.key_dim ** 0.5)
 
         B, C, E = x.shape
+        # 因果マスクを適用し、未来の位置へのAttentionを禁止します。
         mask = torch.tril(torch.ones(C, C, device=scores.device))
         scores = scores.masked_fill(mask == 0, float('-inf'))
 
@@ -32,9 +38,11 @@ class Attention(nn.Module):
 
         return output
 
-attention = Attention(embed_dim=256, key_dim=64)
-x = torch.randn(2, 5, 256)
-y = attention(x)
 
-print("入力形状:", x.shape)
-print("出力形状:", y.shape)
+if __name__ == "__main__":
+    attention = Attention(embed_dim=256, key_dim=64)
+    x = torch.randn(2, 5, 256)
+    y = attention(x)
+
+    print("入力形状:", x.shape)
+    print("出力形状:", y.shape)

@@ -5,15 +5,20 @@ import torch
 import torch.nn as nn
 from codebot.model import MultiHeadAttention
 
+# ここのファイルでは、正規化、GELU、FFN、Transformerブロックを組み合わせます。
+
 
 class LayerNorm(nn.Module):
+    # 各トークンの埋め込みベクトルを、平均0・分散1に近づけて正規化します。
     def __init__(self, embed_dim):
         super().__init__()
+        # 正規化後のスケールとシフトを学習可能なパラメータとして持ちます。
         self.gamma = nn.Parameter(torch.ones(embed_dim))
         self.beta = nn.Parameter(torch.zeros(embed_dim))
         self.eps = 1e-5
 
     def forward(self, x):
+        # 最後の次元について平均と分散を計算し、正規化します。
         mean = x.mean(dim=-1, keepdim=True)
         var = x.var(dim=-1, keepdim=True, unbiased=False)
         norm_x = (x - mean) / torch.sqrt(var + self.eps)
@@ -21,13 +26,16 @@ class LayerNorm(nn.Module):
 
 
 class GELU(nn.Module):
+    # GELUの近似式を使って、入力の各要素を変換します。
     def forward(self, x):
         return 0.5 * x * (1 + torch.tanh(
             torch.sqrt(torch.tensor(2.0 / torch.pi)) *
             (x + 0.044715 * torch.pow(x, 3))
         ))
 
+
 class FFN(nn.Module):
+    # FFNは、埋め込み次元を隠れ次元に拡張した後、元の次元に戻す2層のネットワークです。
     def __init__(self, x_dim, hidden_dim=None, dropout_rate=0.1):
         super().__init__()
         if hidden_dim is None:
@@ -45,6 +53,7 @@ class FFN(nn.Module):
 
 
 class Block(nn.Module):
+    # AttentionとFFNを、正規化と残差接続で組み合わせます。
     def __init__(self, embed_dim, n_head, ff_dim=None, dropout_rate=0.1):
         super().__init__()
         head_dim = embed_dim // n_head
