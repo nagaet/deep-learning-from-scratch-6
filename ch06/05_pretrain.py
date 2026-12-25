@@ -1,3 +1,6 @@
+# storybotのGPTを mixed precision で事前学習し、validation loss を記録するファイルです。
+# import時にはデータ読み込み・学習・保存を行わず、直接実行したときだけ実行します。
+
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.append('.')
@@ -13,6 +16,7 @@ from storybot.tokenizer import BPETokenizer
 from storybot.utils import get_device
 
 
+# 学習率をスカラーで計算し、ウォームアップ後に線形に0へ近づけます。
 def get_lr(it, max_lr, warmup_iters, max_iters):
     # ウォームアップ：0 -> max_lr
     if it < warmup_iters:
@@ -26,6 +30,8 @@ def get_lr(it, max_lr, warmup_iters, max_iters):
     return 0.0
 
 
+# dataからcontext_len個のトークンを取り、xは入力、yは1つずらした正解を返します。
+# x/yの形状は (batch_size, context_len) です。
 def get_batch(data, context_len, batch_size, device, random=True, offset=0):
     if random:
         ix = torch.randint(len(data) - context_len - 1, (batch_size,))
@@ -42,6 +48,7 @@ def get_batch(data, context_len, batch_size, device, random=True, offset=0):
 
     return x.to(device), y.to(device)
 
+# validation lossを全バッチで蓄積し、トークン数で割って平均化します。
 def evaluate(model, val_data, context_len, batch_size, device):
     """Validation: 全データを順番に処理"""
     model.eval()
@@ -63,6 +70,7 @@ def evaluate(model, val_data, context_len, batch_size, device):
 
             with autocast(device_type=device.type, dtype=torch.bfloat16):
                 logits = model(x)
+                # logitsは (B, C, V)、yは (B, C) で、交差エントロピーを合計します。
                 loss = F.cross_entropy(logits.view(-1, logits.size(-1)),
                                     y.view(-1), reduction='sum')
 
@@ -72,88 +80,90 @@ def evaluate(model, val_data, context_len, batch_size, device):
     model.train()
     return total_loss / total_tokens
 
-# 設定
-device = get_device()
-data_path = 'storybot/tiny_stories_train.bin'
-val_data_path = 'storybot/tiny_stories_valid.bin'
-tokenizer_path = 'storybot/merge_rules.pkl'
-model_save_path = 'storybot/model_pretrain.pt'
+# 直接実行したときだけ、設定・データ読み込み・学習・保存を行います。
+if __name__ == "__main__":
+    # 設定
+    device = get_device()
+    data_path = 'storybot/tiny_stories_train.bin'
+    val_data_path = 'storybot/tiny_stories_valid.bin'
+    tokenizer_path = 'storybot/merge_rules.pkl'
+    model_save_path = 'storybot/model_pretrain.pt'
 
-# ハイパーパラメータ
-context_len = 256
-vocab_size = 10000
-batch_size = 32
-learning_rate = 0.001  # max_lr
-warmup_iters = 200  # ウォームアップステップ数
-max_iters = 40000
-embed_dim = 512
-n_head = 16
-n_layer = 4
-ff_dim = 1344
-theta = 10000
-eval_iters = 500
-grad_clip = 1.0
-save_iters = [500, 5000]  # 保存するイテレーションのリスト
+    # ハイパーパラメータ
+    context_len = 256
+    vocab_size = 10000
+    batch_size = 32
+    learning_rate = 0.001  # max_lr
+    warmup_iters = 200  # ウォームアップステップ数
+    max_iters = 40000
+    embed_dim = 512
+    n_head = 16
+    n_layer = 4
+    ff_dim = 1344
+    theta = 10000
+    eval_iters = 500
+    grad_clip = 1.0
+    save_iters = [500, 5000]  # 保存するイテレーションのリスト
 
-# データをmemmapで読み込み
-train_data = np.memmap(data_path, dtype=np.uint16, mode='r')
-val_data = np.memmap(val_data_path, dtype=np.uint16, mode='r')
+    # データをmemmapで読み込み
+    train_data = np.memmap(data_path, dtype=np.uint16, mode='r')
+    val_data = np.memmap(val_data_path, dtype=np.uint16, mode='r')
 
-# トークナイザ、モデル、オプティマイザ
-tokenizer = BPETokenizer.load_from(tokenizer_path)
-model = GPT(
-    vocab_size, context_len, embed_dim, n_head, n_layer, ff_dim, theta
-).to(device)
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+    # トークナイザ、モデル、オプティマイザ
+    tokenizer = BPETokenizer.load_from(tokenizer_path)
+    model = GPT(
+        vocab_size, context_len, embed_dim, n_head, n_layer, ff_dim, theta
+    ).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-total_params = sum(p.numel() for p in model.parameters())
-print(f"パラメータ数: {total_params:,} ({total_params/1e6:.1f}M)")
+    total_params = sum(p.numel() for p in model.parameters())
+    print(f"パラメータ数: {total_params:,} ({total_params/1e6:.1f}M)")
 
-pbar = tqdm(range(max_iters))
+    pbar = tqdm(range(max_iters))
 
-val_loss = float('inf')
-val_losses = []
-val_iters = []
+    val_loss = float('inf')
+    val_losses = []
+    val_iters = []
 
-for i in pbar:
-    # 学習率を更新
-    lr = get_lr(i, learning_rate, warmup_iters, max_iters)
-    for param_group in optimizer.param_groups:
-        param_group['lr'] = lr
+    for i in pbar:
+        # 学習率を更新
+        lr = get_lr(i, learning_rate, warmup_iters, max_iters)
+        for param_group in optimizer.param_groups:
+            param_group['lr'] = lr
 
-    batch_x, batch_y = get_batch(train_data, context_len, batch_size, device)
+        batch_x, batch_y = get_batch(train_data, context_len, batch_size, device)
 
-    # 勾配をリセット
-    optimizer.zero_grad()
+        # 勾配をリセット
+        optimizer.zero_grad()
 
-    # 順伝播と損失計算(Mixed Precision)
-    with autocast(device_type=device.type, dtype=torch.bfloat16):
-        logits = model(batch_x)
-        loss = F.cross_entropy(logits.view(-1, logits.size(-1)), batch_y.view(-1))
+        # 順伝播と損失計算(Mixed Precision)
+        with autocast(device_type=device.type, dtype=torch.bfloat16):
+            logits = model(batch_x)
+            loss = F.cross_entropy(logits.view(-1, logits.size(-1)), batch_y.view(-1))
 
-    loss.backward()
-    torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
-    optimizer.step()
-    # 特定のイテレーションでモデルを保存
-    if i in save_iters:
-        save_path = f'storybot/model_iter_{i}.pt'
-        model.save(save_path)
-        print(f"\nモデルを保存しました（イテレーション {i}）: {save_path}")
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+        optimizer.step()
+        # 特定のイテレーションでモデルを保存
+        if i in save_iters:
+            save_path = f'storybot/model_iter_{i}.pt'
+            model.save(save_path)
+            print(f"\nモデルを保存しました（イテレーション {i}）: {save_path}")
 
-    # 定期的に評価
-    if (i % eval_iters) == 0 or i == max_iters - 1:
-        val_loss = evaluate(model, val_data, context_len, batch_size, device)
-        val_losses.append(val_loss)
-        val_iters.append(i)
-    pbar.set_postfix({'loss': f'{loss.item():.4f}', 'val_loss': f'{val_loss:.6f}'})
+        # 定期的に評価
+        if (i % eval_iters) == 0 or i == max_iters - 1:
+            val_loss = evaluate(model, val_data, context_len, batch_size, device)
+            val_losses.append(val_loss)
+            val_iters.append(i)
+        pbar.set_postfix({'loss': f'{loss.item():.4f}', 'val_loss': f'{val_loss:.6f}'})
 
 
-# Validation lossのグラフを描画
-plt.figure(figsize=(10, 6))
-plt.plot(val_iters, val_losses)
-plt.xlabel('Iteration')
-plt.ylabel('Validation Loss')
-plt.grid(True)
-plt.savefig('loss_val.png')
+    # Validation lossのグラフを描画
+    plt.figure(figsize=(10, 6))
+    plt.plot(val_iters, val_losses)
+    plt.xlabel('Iteration')
+    plt.ylabel('Validation Loss')
+    plt.grid(True)
+    plt.savefig('loss_val.png')
 
-model.save(model_save_path)
+    model.save(model_save_path)

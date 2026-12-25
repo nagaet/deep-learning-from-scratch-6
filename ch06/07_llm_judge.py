@@ -1,3 +1,6 @@
+# 生成したストーリをLLM-as-a-Judgeで評価し、モデルごとの scores を集計するファイルです。
+# import時にはAPIクライアント、トークナイザ、モデルの読み込みを行いません。
+
 import os
 import sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -11,27 +14,30 @@ from storybot.tokenizer import BPETokenizer
 from storybot.utils import get_device, generate
 
 
-# 設定
-# ==========================================
-client = OpenAI(api_key="your_api_key_here")
-# ==========================================
-device = get_device()
-tokenizer_path = 'storybot/merge_rules.pkl'
-tokenizer = BPETokenizer.load_from(tokenizer_path)
+# 直接実行したときだけ、APIクライアントとトークナイザを初期化します。
+if __name__ == "__main__":
+    # 設定
+    # ==========================================
+    client = OpenAI(api_key="your_api_key_here")
+    # ==========================================
+    device = get_device()
+    tokenizer_path = 'storybot/merge_rules.pkl'
+    tokenizer = BPETokenizer.load_from(tokenizer_path)
 
-# 評価するモデルのパス（イテレーションごとに保存したもの）
-model_paths = {
-    500: 'storybot/model_iter_500.pt',
-    5000: 'storybot/model_iter_5000.pt',
-    40000: 'storybot/model_pretrain.pt',
-}
+    # 評価するモデルのパス（イテレーションごとに保存したもの）
+    model_paths = {
+        500: 'storybot/model_iter_500.pt',
+        5000: 'storybot/model_iter_5000.pt',
+        40000: 'storybot/model_pretrain.pt',
+    }
 
-# 生成設定
-prompt = "<|endoftext|>"
-max_new_tokens = 200
-temperature = 1.0
-num_samples = 10  # 各モデルで生成するサンプル数
+    # 生成設定
+    prompt = "<|endoftext|>"
+    max_new_tokens = 200
+    temperature = 1.0
+    num_samples = 10  # 各モデルで生成するサンプル数
 
+# evaluate_storyは、ストーリを評価用プロンプトに入れ、API応答のJSONを辞書に戻します。
 def evaluate_story(client, story):
     """LLM-as-a-Judgeでストーリーを評価"""
 
@@ -51,6 +57,7 @@ def evaluate_story(client, story):
     "comment": "<評価の簡単な理由>"
 }}"""
 
+    # 評価プロンプトをclient.chat.completions.createに渡し、応答を取得します。
     response = client.chat.completions.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": evaluation_prompt}],
@@ -65,44 +72,46 @@ def evaluate_story(client, story):
     # response_formatを使えば、パース処理がシンプルになる
     return json.loads(text)
 
-results = {}
-for iteration, model_path in model_paths.items():
-    print(f"\n{'='*50}")
-    print(f"Iteration {iteration}")
-    print('='*50)
+# 直接実行したときだけ、モデル生成と評価を実行します。
+if __name__ == "__main__":
+    results = {}
+    for iteration, model_path in model_paths.items():
+        print(f"\n{'='*50}")
+        print(f"Iteration {iteration}")
+        print('='*50)
 
-    model = GPT.load_from(model_path, device=device)
-    iteration_results = []
+        model = GPT.load_from(model_path, device=device)
+        iteration_results = []
 
-    for i in range(num_samples):
-        print(f"\n--- サンプル {i+1} ---")
+        for i in range(num_samples):
+            print(f"\n--- サンプル {i+1} ---")
 
-        # ストーリー生成
-        story = generate(model, tokenizer, prompt, max_new_tokens, temperature)
-        print(f"Story: {story[:200]}...")
+            # ストーリー生成
+            story = generate(model, tokenizer, prompt, max_new_tokens, temperature)
+            print(f"Story: {story[:200]}...")
 
-        # LLM-as-a-Judgeで評価
-        scores = evaluate_story(client, story)
-        print(f"Scores: {scores}")
+            # LLM-as-a-Judgeで評価
+            scores = evaluate_story(client, story)
+            print(f"Scores: {scores}")
 
-        iteration_results.append({
-            "story": story,
-            "scores": scores
-        })
+            iteration_results.append({
+                "story": story,
+                "scores": scores
+            })
 
-    results[iteration] = iteration_results
+        results[iteration] = iteration_results
 
-# サマリー出力
-print("\n" + "="*50)
-print("Summary")
-print("="*50)
+    # サマリー出力
+    print("\n" + "="*50)
+    print("Summary")
+    print("="*50)
 
-for iteration in model_paths.keys():
-    scores_list = [r["scores"] for r in results[iteration]]
+    for iteration in model_paths.keys():
+        scores_list = [r["scores"] for r in results[iteration]]
 
-    print(f"\nIteration {iteration}:")
-    for key in ["coherence", "grammar"]:
-        values = [s[key] for s in scores_list]
-        avg = statistics.mean(values)
-        std = statistics.stdev(values) if len(values) > 1 else 0
-        print(f"  {key}: {avg:.2f} ± {std:.2f}")
+        print(f"\nIteration {iteration}:")
+        for key in ["coherence", "grammar"]:
+            values = [s[key] for s in scores_list]
+            avg = statistics.mean(values)
+            std = statistics.stdev(values) if len(values) > 1 else 0
+            print(f"  {key}: {avg:.2f} ± {std:.2f}")

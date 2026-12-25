@@ -1,3 +1,6 @@
+# DPOデータセット、系列の対数確率、DPO lossを実装し、モデルを学習するファイルです。
+# import時にはデータ読み込み・学習・保存を行わず、直接実行したときだけ実行します。
+
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.append('.')
@@ -13,21 +16,24 @@ from storybot.model import GPT
 from storybot.tokenizer import BPETokenizer
 from storybot.utils import get_device
 
-# 設定
-device = get_device()
-data_path = 'storybot/tiny_stories_dpo.json'
-tokenizer_path = 'storybot/merge_rules.pkl'
-pretrain_model_path = 'storybot/model_pretrain.pt'
-dpo_model_save_path = 'storybot/model_dpo.pt'
+# 直接実行したときだけ、データとモデルの設定を行います。
+if __name__ == "__main__":
+    # 設定
+    device = get_device()
+    data_path = 'storybot/tiny_stories_dpo.json'
+    tokenizer_path = 'storybot/merge_rules.pkl'
+    pretrain_model_path = 'storybot/model_pretrain.pt'
+    dpo_model_save_path = 'storybot/model_dpo.pt'
 
-# ハイパーパラメータ
-context_len = 256
-batch_size = 8
-learning_rate = 5e-6
-beta = 0.1
-max_iters = 1000
+    # ハイパーパラメータ
+    context_len = 256
+    batch_size = 8
+    learning_rate = 5e-6
+    beta = 0.1
+    max_iters = 1000
 
 
+# DPODatasetは、prompt/chosen/rejectedをトークンIDに変換し、固定長にパディングするデータセットです。
 class DPODataset(Dataset):
     # コンストラクタ
     def __init__(self, data_path, tokenizer, context_len):
@@ -42,7 +48,8 @@ class DPODataset(Dataset):
             sample = self._create_sample(item['prompt'], item['chosen'], item['rejected'])
             self.samples.append(sample)
 
-    # パディングとマスクの作成
+    # プロンプト部分はマスク0、応答部分はマスク1にし、context_lenに合わせます。
+    # idsとmaskは長さcontext_lenのリストです。
     def _pad_and_mask(self, ids, prompt_len):
         mask = [0] * prompt_len + [1] * (len(ids) - prompt_len)
 
@@ -56,7 +63,7 @@ class DPODataset(Dataset):
 
         return ids, mask
 
-    # サンプル作成
+    # chosen/rejectedにプロンプトIDを連結し、パディングとマスクを適用します。
     def _create_sample(self, prompt, chosen, rejected):
         prompt_ids = self.tokenizer.encode(prompt)
         chosen_ids = prompt_ids + self.tokenizer.encode(chosen)
@@ -72,6 +79,7 @@ class DPODataset(Dataset):
     def __len__(self):
         return len(self.samples)
 
+    # chosen/rejectedのIDとマスクを、長さcontext_lenの4つのテンソルで返します。
     def __getitem__(self, idx):
         chosen_ids, chosen_mask, rejected_ids, rejected_mask = self.samples[idx]
         return (
@@ -82,6 +90,7 @@ class DPODataset(Dataset):
         )
 
 
+# idsとmaskの形状は (B, C) です。logits (B, C, V)から応答トークンの対数確率を (B,) にまとめます。
 def get_sequence_logprobs(model, ids, mask):
     logits = model(ids)  # (B, C, V)
     log_probs = F.log_softmax(logits[:, :-1, :], dim=-1)  # (B, C-1, V)
@@ -95,6 +104,7 @@ def get_sequence_logprobs(model, ids, mask):
     return masked_logprobs.sum(dim=-1)  # (B,)
 
 
+# 現在のモデルと参照モデルの系列対数確率の差から、DPO lossを計算します。
 def compute_dpo_loss(model, ref_model, chosen_ids, chosen_mask, rejected_ids, rejected_mask, beta):
     # 現在のモデルのlog-prob
     chosen_logprobs = get_sequence_logprobs(model, chosen_ids, chosen_mask)
@@ -105,7 +115,7 @@ def compute_dpo_loss(model, ref_model, chosen_ids, chosen_mask, rejected_ids, re
         ref_chosen_logprobs = get_sequence_logprobs(ref_model, chosen_ids, chosen_mask)
         ref_rejected_logprobs = get_sequence_logprobs(ref_model, rejected_ids, rejected_mask)
 
-    # DPO loss
+    # betaを掛けた確率差をlogsigmoidで変換し、平均した負の値を返します。
     logits = beta * (
         (chosen_logprobs - rejected_logprobs) -
         (ref_chosen_logprobs - ref_rejected_logprobs)
@@ -113,47 +123,49 @@ def compute_dpo_loss(model, ref_model, chosen_ids, chosen_mask, rejected_ids, re
     return -F.logsigmoid(logits).mean()
 
 
-# トークナイザとデータセットの準備
-tokenizer = BPETokenizer.load_from(tokenizer_path)
-dataset = DPODataset(data_path, tokenizer, context_len)
-dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+# 直接実行したときだけ、データセット・モデル・学習・保存を実行します。
+if __name__ == "__main__":
+    # トークナイザとデータセットの準備
+    tokenizer = BPETokenizer.load_from(tokenizer_path)
+    dataset = DPODataset(data_path, tokenizer, context_len)
+    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
-# モデルとオプティマイザ
-model = GPT.load_from(pretrain_model_path, device=device)
-ref_model = GPT.load_from(pretrain_model_path, device=device)
-ref_model.eval()
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+    # モデルとオプティマイザ
+    model = GPT.load_from(pretrain_model_path, device=device)
+    ref_model = GPT.load_from(pretrain_model_path, device=device)
+    ref_model.eval()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-# 学習ループ
-losses = []
-data_iter = cycle(dataloader)
-pbar = tqdm(range(max_iters))
+    # 学習ループ
+    losses = []
+    data_iter = cycle(dataloader)
+    pbar = tqdm(range(max_iters))
 
-for i in pbar:
-    chosen_ids, chosen_mask, rejected_ids, rejected_mask = next(data_iter)
-    chosen_ids, chosen_mask = chosen_ids.to(device), chosen_mask.to(device)
-    rejected_ids, rejected_mask = rejected_ids.to(device), rejected_mask.to(device)
+    for i in pbar:
+        chosen_ids, chosen_mask, rejected_ids, rejected_mask = next(data_iter)
+        chosen_ids, chosen_mask = chosen_ids.to(device), chosen_mask.to(device)
+        rejected_ids, rejected_mask = rejected_ids.to(device), rejected_mask.to(device)
 
-    loss = compute_dpo_loss(
-        model, ref_model,
-        chosen_ids, chosen_mask,
-        rejected_ids, rejected_mask,
-        beta
-    )
+        loss = compute_dpo_loss(
+            model, ref_model,
+            chosen_ids, chosen_mask,
+            rejected_ids, rejected_mask,
+            beta
+        )
 
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 
-    losses.append(loss.item())
-    pbar.set_postfix({'loss': f'{loss.item():.4f}'})
+        losses.append(loss.item())
+        pbar.set_postfix({'loss': f'{loss.item():.4f}'})
 
-# 結果を保存
-plt.figure(figsize=(10, 6))
-plt.plot(losses)
-plt.xlabel('Iteration')
-plt.ylabel('Loss')
-plt.grid(True)
-plt.savefig("loss_dpo.png", bbox_inches='tight')
+    # 結果を保存
+    plt.figure(figsize=(10, 6))
+    plt.plot(losses)
+    plt.xlabel('Iteration')
+    plt.ylabel('Loss')
+    plt.grid(True)
+    plt.savefig("loss_dpo.png", bbox_inches='tight')
 
-model.save(dpo_model_save_path)
+    model.save(dpo_model_save_path)
