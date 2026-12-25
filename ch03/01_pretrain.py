@@ -14,6 +14,8 @@ from codebot.utils import get_device
 
 # 設定
 device = get_device()
+#device = torch.device('cuda')  # DGX Spark なら基本これでOK
+print(f"Using device: {device}")
 data_path = 'codebot/tiny_codes.bin'
 tokenizer_path = 'codebot/merge_rules.pkl'
 model_save_path = 'codebot/model_pretrain.pt'
