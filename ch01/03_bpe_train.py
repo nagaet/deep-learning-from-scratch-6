@@ -1,17 +1,25 @@
 from collections import defaultdict
 
+# このファイルでは、隣接するトークンIDのペアを数え、頻出ペアを統合してBPEを学習します。
+# count_pairs、merge、train_bpeの処理の流れを確認します。
+
 def count_pairs(ids):
+    # 隣接する2つのIDをペアにして、出現回数を集計します。
     counts = defaultdict(int)
     for pair in zip(ids, ids[1:]):
         counts[pair] += 1
     return counts
 
-# 使用例
-ids = [1, 2, 3, 1, 2]
-counts = count_pairs(ids)
-print(counts)  # {(1, 2): 2, (2, 3): 1, (3, 1): 1}
+
+if __name__ == "__main__":
+    # 使用例
+    ids = [1, 2, 3, 1, 2]
+    counts = count_pairs(ids)
+    print(counts)  # {(1, 2): 2, (2, 3): 1, (3, 1): 1}
+
 
 def merge(ids, pair, new_id):
+    # 指定したペアを新しいIDに置き換えたID列を作ります。
     merged_ids = []
     i = 0
 
@@ -25,10 +33,13 @@ def merge(ids, pair, new_id):
 
     return merged_ids
 
-# 使用例
-ids = [1, 2, 3, 1, 2]
-merged = merge(ids, (1, 2), 4)
-print(merged)  # [4, 3, 4]
+
+if __name__ == "__main__":
+    # 使用例
+    ids = [1, 2, 3, 1, 2]
+    merged = merge(ids, (1, 2), 4)
+    print(merged)  # [4, 3, 4]
+
 
 def train_bpe(text, vocab_size):
     # テキストを0~255のID列に変換
@@ -59,7 +70,9 @@ def train_bpe(text, vocab_size):
 
     return merge_rules
 
-# 使用例
-text = "Hello world! This is BPE training."
-merge_rules = train_bpe(text, vocab_size=260)
-print(merge_rules)  # {(105, 115): 256, (256, 32): 257, (105, 110): 258, (72, 101): 259}
+
+if __name__ == "__main__":
+    # 使用例
+    text = "Hello world! This is BPE training."
+    merge_rules = train_bpe(text, vocab_size=260)
+    print(merge_rules)  # {(105, 115): 256, (256, 32): 257, (105, 110): 258, (72, 101): 259}

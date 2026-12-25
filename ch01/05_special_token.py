@@ -1,6 +1,9 @@
 from collections import defaultdict
 import re
 
+# このファイルでは、終了トークンを特別なIDとして扱いながらBPE学習とエンコード/デコードを行います。
+# 特殊トークンの分割と、通常のテキストとの違いを確認します。
+
 # def count_pairs(ids):
 #     counts = defaultdict(int)
 #     for pair in zip(ids, ids[1:]):
@@ -8,6 +11,7 @@ import re
 #     return counts
 
 def count_pairs(ids, counts=None):
+    # 隣接するIDのペアの出現回数を集計します。
     if counts is None:
         counts = defaultdict(int)
 
@@ -15,7 +19,9 @@ def count_pairs(ids, counts=None):
         counts[pair] += 1
     return counts
 
+
 def merge(ids, pair, new_id):
+    # 指定したペアを新しいIDに置き換えます。
     merged_ids = []
     i = 0
     while i < len(ids):
@@ -26,6 +32,7 @@ def merge(ids, pair, new_id):
             merged_ids.append(ids[i])
             i += 1
     return merged_ids
+
 
 def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
     # 特殊トークンでテキストを分割
@@ -58,14 +65,17 @@ def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
 
     return merge_rules
 
-# 使用例
-sample_text = "Hello world!<|endoftext|>This is BPE training."
 
-merge_rules = train_bpe(sample_text, vocab_size=260)
-print(merge_rules)  # {(105, 115): 256, (256, 32): 257, (105, 110): 258}
+if __name__ == "__main__":
+    # 使用例
+    sample_text = "Hello world!<|endoftext|>This is BPE training."
+
+    merge_rules = train_bpe(sample_text, vocab_size=260)
+    print(merge_rules)  # {(105, 115): 256, (256, 32): 257, (105, 110): 258}
 
 
 class BPETokenizer:
+    # 終了トークン用のIDを、マージ済み語彙の後に割り当てます。
     def __init__(self, merge_rules, end_token="<|endoftext|>"):
         self.merge_rules = merge_rules
         self.end_token = end_token
@@ -78,12 +88,14 @@ class BPETokenizer:
 
         self.vocab_size = len(self.id_to_bytes)
 
+    # 通常のテキストをUTF-8のバイトIDに変換してマージします。
     def _encode_text(self, text):
         ids = list(text.encode("utf-8"))
         for merge_pair, new_id in self.merge_rules.items():
             ids = merge(ids, merge_pair, new_id)
         return ids
 
+    # 終了トークンを分割して、特別なIDとしてエンコードします。
     def encode(self, input_text):
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)
@@ -98,6 +110,7 @@ class BPETokenizer:
 
         return all_ids
 
+    # 各IDに対応するバイト列を連結してデコードします。
     def decode(self, ids):
         byte_list = [self.id_to_bytes[i] for i in ids]
         text_bytes = b"".join(byte_list)
@@ -105,11 +118,12 @@ class BPETokenizer:
         return text
 
 
-tokenizer = BPETokenizer(merge_rules)
+if __name__ == "__main__":
+    tokenizer = BPETokenizer(merge_rules)
 
-text = "Hello world!<|endoftext|>"
-ids = tokenizer.encode(text)
-decoded = tokenizer.decode(ids)
+    text = "Hello world!<|endoftext|>"
+    ids = tokenizer.encode(text)
+    decoded = tokenizer.decode(ids)
 
-print(ids)
-print(decoded)
+    print(ids)
+    print(decoded)

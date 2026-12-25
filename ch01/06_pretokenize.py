@@ -1,3 +1,5 @@
+# このファイルでは、テキストを事前トークン化してからBPEで学習・エンコードし、特殊トークンも扱います。
+# pretokenize、train_bpe、BPETokenizerの処理の流れを確認します。
 from collections import defaultdict
 import regex as re
 from tqdm import tqdm
@@ -6,9 +8,12 @@ from tqdm import tqdm
 def pretokenize(text):
     # GPT-2で使用されている正規表現パターン
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
+    # 正規表現に一致する単位に文字列を分割します。
     return re.findall(pattern, text)
 
+
 def count_pairs(ids, counts=None):
+    # 隣接するIDのペアの出現回数を集計します。
     if counts is None:
         counts = defaultdict(int)
 
@@ -16,7 +21,9 @@ def count_pairs(ids, counts=None):
         counts[pair] += 1
     return counts
 
+
 def merge(ids, pair, new_id):
+    # 指定したペアを新しいIDに置き換えます。
     merged_ids = []
     i = 0
     while i < len(ids):
@@ -27,6 +34,7 @@ def merge(ids, pair, new_id):
             merged_ids.append(ids[i])
             i += 1
     return merged_ids
+
 
 def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
     # ステップ1: 特殊トークンで分割
@@ -63,6 +71,7 @@ def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
 
 
 class BPETokenizer:
+    # 終了トークン用のIDを、マージ済み語彙の後に割り当てます。
     def __init__(self, merge_rules, end_token="<|endoftext|>"):
         self.merge_rules = merge_rules
         self.end_token = end_token
@@ -75,12 +84,14 @@ class BPETokenizer:
 
         self.vocab_size = len(self.id_to_bytes)
 
+    # 各事前トークンをUTF-8のバイトIDに変換してマージします。
     def _encode_text(self, text):
         ids = list(text.encode("utf-8"))
         for merge_pair, new_id in self.merge_rules.items():
             ids = merge(ids, merge_pair, new_id)
         return ids
 
+    # 特殊トークンと事前トークンを区別してエンコードします。
     def encode(self, input_text, show_progress=False):
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)
@@ -100,26 +111,29 @@ class BPETokenizer:
 
         return all_ids
 
+    # 各IDに対応するバイト列を連結してデコードします。
     def decode(self, ids):
         byte_list = [self.id_to_bytes[i] for i in ids]
         text_bytes = b"".join(byte_list)
         text = text_bytes.decode("utf-8", errors="replace")
         return text
 
-# 事前トークン化対応のBPE学習
-sample_text = "Say hello! Why hello? Just hello.<|endoftext|>Good morning!"
 
-merge_rules = train_bpe(sample_text, vocab_size=270)
-tokenizer = BPETokenizer(merge_rules)
+if __name__ == "__main__":
+    # 事前トークン化対応のBPE学習
+    sample_text = "Say hello! Why hello? Just hello.<|endoftext|>Good morning!"
 
-# エンコード/デコード
-text = "Say hello!"
-ids = tokenizer.encode(text)
-decoded = tokenizer.decode(ids)
+    merge_rules = train_bpe(sample_text, vocab_size=270)
+    tokenizer = BPETokenizer(merge_rules)
 
-print(ids)
-print(decoded)
+    # エンコード/デコード
+    text = "Say hello!"
+    ids = tokenizer.encode(text)
+    decoded = tokenizer.decode(ids)
 
-# 各トークンIDをデコードして確認
-for token_id in ids:
-    print(f"{token_id} -> '{tokenizer.decode([token_id])}'")
+    print(ids)
+    print(decoded)
+
+    # 各トークンIDをデコードして確認
+    for token_id in ids:
+        print(f"{token_id} -> '{tokenizer.decode([token_id])}'")

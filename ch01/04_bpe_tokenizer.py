@@ -1,12 +1,18 @@
 from collections import defaultdict
 
+# このファイルでは、BPEのマージルールを使ってテキストをトークンIDに変換し、元のテキストに戻します。
+# count_pairs、merge、BPETokenizerの役割を確認します。
+
 def count_pairs(ids):
+    # 隣接する2つのIDをペアにして、出現回数を集計します。
     counts = defaultdict(int)
     for pair in zip(ids, ids[1:]):
         counts[pair] += 1
     return counts
 
+
 def merge(ids, pair, new_id):
+    # 指定したペアを新しいIDに置き換えたID列を作ります。
     merged_ids = []
     i = 0
 
@@ -22,6 +28,7 @@ def merge(ids, pair, new_id):
 
 
 class BPETokenizer:
+    # マージルールから、各IDが表すバイト列を復元します。
     def __init__(self, merge_rules):
         self.merge_rules = merge_rules
 
@@ -35,6 +42,7 @@ class BPETokenizer:
         # 語彙サイズを設定
         self.vocab_size = len(self.id_to_bytes)
 
+    # テキストをUTF-8のバイトIDに変換してからマージします。
     def encode(self, text):
         ids = list(text.encode("utf-8"))
 
@@ -44,6 +52,7 @@ class BPETokenizer:
 
         return ids
 
+    # 各トークンIDをバイト列に変換して連結し、UTF-8としてデコードします。
     def decode(self, ids):
         # 各トークンIDを対応するバイト列に変換
         byte_list = [self.id_to_bytes[i] for i in ids]
@@ -55,16 +64,18 @@ class BPETokenizer:
         text = combined_bytes.decode("utf-8", errors="replace")
         return text
 
-# 学習済みのマージルール
-merge_rules = {(105, 115): 256, (256, 32): 257, (105, 110): 258, (72, 101): 259}
 
-# トークナイザーを作成
-tokenizer = BPETokenizer(merge_rules)
+if __name__ == "__main__":
+    # 学習済みのマージルール
+    merge_rules = {(105, 115): 256, (256, 32): 257, (105, 110): 258, (72, 101): 259}
 
-# テキストをエンコード
-text = "Hello世界😁"
-ids = tokenizer.encode(text)
-decoded = tokenizer.decode(ids)
+    # トークナイザーを作成
+    tokenizer = BPETokenizer(merge_rules)
 
-print(ids)  # [259, 108, 108, 111, 228, 184, 150, 231, 149, 140, 240, 159, 152, 129]
-print(decoded)  # Hello世界😁
+    # テキストをエンコード
+    text = "Hello世界😁"
+    ids = tokenizer.encode(text)
+    decoded = tokenizer.decode(ids)
+
+    print(ids)  # [259, 108, 108, 111, 228, 184, 150, 231, 149, 140, 240, 159, 152, 129]
+    print(decoded)  # Hello世界😁
