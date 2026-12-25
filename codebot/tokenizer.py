@@ -1,13 +1,18 @@
+# UTF-8のバイト列をBPEでエンコード・デコードするトークナイザです。
+# 入力を前トークンに分割し、学習したペアのマージ規則を適用してトークンID列を作ります。
+# import時には学習やデモを実行しません。
 import regex as re
 from collections import defaultdict
 import pickle
 from tqdm import tqdm
 
 
+# テキストを文字・数字・記号などの規定のパターンで前トークンに分割します。
 def pretokenize(text):
     pattern = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
     return re.findall(pattern, text)
 
+# 隣接するIDのペアを数え、BPE学習で次にマージする候補を集めます。
 def count_pairs(ids, counts=None):
     if counts is None:
         counts = defaultdict(int)
@@ -16,6 +21,7 @@ def count_pairs(ids, counts=None):
         counts[pair] += 1
     return counts
 
+# 指定したIDペアを新しいIDへ置き換え、マージ後のID列を返します。
 def merge(ids, pair, new_id):
     merged_ids = []
     i = 0
@@ -28,14 +34,17 @@ def merge(ids, pair, new_id):
             i += 1
     return merged_ids
 
+# UTF-8バイトID列から出現頻度の高いペアを順にマージし、語彙サイズまでマージ規則を学習します。
 def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
     texts = input_text.split(end_token)
 
+    # 各前トークンをUTF-8のバイトID列に変換して学習用の系列にします。
     ids_list = []
     for text in texts:
         for pretoken in pretokenize(text):
             ids_list.append(list(pretoken.encode("utf-8")))
 
+    # 256個のバイトIDと終了トークンIDを除き、必要なマージ回数を計算します。
     num_merges = vocab_size - 256 - 1
     merge_rules = {}
 
@@ -47,6 +56,7 @@ def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
         if not counts:
             break
 
+        # 出現回数が最も多いペアを選び、新しいIDを割り当てて全系列をマージします。
         # best_pair = max(counts, key=counts.get)
         best_pair = max(counts, key=lambda pair: (counts[pair], pair[0], pair[1]))
 
@@ -59,12 +69,15 @@ def train_bpe(input_text, vocab_size, end_token="<|endoftext|>"):
     return merge_rules
 
 
+# マージ規則を保持し、テキストのエンコードとデコードを行うBPEトークナイザです。
 class BPETokenizer:
     def __init__(self, merge_rules, end_token="<|endoftext|>"):
         self.merge_rules = merge_rules
         self.end_token = end_token
+        # 256個のバイトIDの後にマージIDを割り当て、終了トークンIDを直後に配置します。
         self.end_token_id = 256 + len(merge_rules)
 
+        # 各IDが表すバイト列を構築し、終了トークンIDも語彙に追加します。
         self.id_to_bytes = {i: bytes([i]) for i in range(256)}
         for (id1, id2), new_id in merge_rules.items():
             self.id_to_bytes[new_id] = self.id_to_bytes[id1] + self.id_to_bytes[id2]
@@ -79,12 +92,14 @@ class BPETokenizer:
         return BPETokenizer(merge_rules)
 
     def _encode_text(self, text):
+        # テキストをUTF-8のバイトID列に変換し、マージ規則を順に適用します。
         ids = list(text.encode("utf-8"))
         for merge_pair, new_id in self.merge_rules.items():
             ids = merge(ids, merge_pair, new_id)
         return ids
 
     def encode(self, input_text, show_progress=False):
+        # 終了トークンを個別のIDに変換し、通常部分は前トークンごとにエンコードします。
         pattern = '(' + re.escape(self.end_token) + ')'
         texts = re.split(pattern, input_text)
         all_ids = []
@@ -104,6 +119,7 @@ class BPETokenizer:
         return all_ids
 
     def decode(self, ids):
+        # 各IDのバイト列を連結し、UTF-8としてデコードします。
         byte_list = [self.id_to_bytes[i] for i in ids]
         text_bytes = b"".join(byte_list)
         text = text_bytes.decode("utf-8", errors="replace")

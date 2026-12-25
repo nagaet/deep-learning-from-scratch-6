@@ -1,8 +1,12 @@
+# TransformerベースのGPTモデルを定義するファイルです。
+# トークンIDと位置IDを埋め込み、Transformerブロックで処理した後、語彙サイズ分のロジットを計算します。
+# import時にはモデルを構築せず、クラス定義だけを行います。
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 
+# 複数ヘッドの因果自己注意を行う層です。
 class MultiHeadAttention(nn.Module):
     def __init__(self, embed_dim, n_head, head_dim, dropout_rate=0.1):
         super().__init__()
@@ -19,6 +23,7 @@ class MultiHeadAttention(nn.Module):
         self.output_dropout = nn.Dropout(dropout_rate)
 
     def forward(self, x):
+        # 入力は (B, C, E) の形で、バッチサイズ・系列長・埋め込み次元を表します。
         B, C, E = x.shape
         H, D = self.n_head, self.head_dim
 
@@ -30,7 +35,9 @@ class MultiHeadAttention(nn.Module):
         K = K.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
         V = V.view(B, C, H, D).transpose(1, 2)  # (B, H, C, D)
 
+        # QueryとKeyの内積から、各ヘッドの注意スコア (B, H, C, C) を計算します。
         scores = torch.matmul(Q, K.transpose(-2, -1))  # (B, H, C, C)
+        # Dの平方根で割ってスケールをそろえ、未来の位置をマスクして因果注意にします。
         scores = scores / (D ** 0.5)
 
         mask = torch.tril(torch.ones(C, C, device=scores.device))
@@ -48,6 +55,7 @@ class MultiHeadAttention(nn.Module):
         return output
 
 
+# 特徴量次元で平均0・分散1に正規化する層です。
 class LayerNorm(nn.Module):
     def __init__(self, embed_dim):
         super().__init__()
@@ -62,6 +70,7 @@ class LayerNorm(nn.Module):
         return self.gamma * norm_x + self.beta
 
 
+# GELU活性化を計算する層です。
 class GELU(nn.Module):
     def forward(self, x):
         return 0.5 * x * (1 + torch.tanh(
@@ -70,6 +79,7 @@ class GELU(nn.Module):
         ))
 
 
+# 埋め込み次元を隠れ次元へ拡張し、元に戻すフィードフォワード層です。
 class FFN(nn.Module):
     def __init__(self, embed_dim, hidden_dim, dropout_rate):
         super().__init__()
@@ -84,6 +94,7 @@ class FFN(nn.Module):
         return self.layers(x)
 
 
+# 自己注意とフィードフォワードを残差接続で組み合わせたTransformerブロックです。
 class Block(nn.Module):
     def __init__(self, embed_dim, n_head, ff_dim, dropout_rate=0.1):
         super().__init__()
@@ -99,6 +110,7 @@ class Block(nn.Module):
         return x
 
 
+# トークン埋め込み、位置埋め込み、Transformerブロック、出力層で次のトークンのロジットを計算するGPTモデルです。
 class GPT(nn.Module):
     def __init__(self, vocab_size, max_context_len, embed_dim, n_head, n_layer, ff_dim, dropout_rate):
         super().__init__()
@@ -122,6 +134,7 @@ class GPT(nn.Module):
         self.norm = nn.LayerNorm(embed_dim)
         self.unembed = nn.Linear(embed_dim, vocab_size)
 
+        # 入力埋め込みと出力層の重みを共有します。
         self.embed.weight = self.unembed.weight
         self.apply(self._init_weights)
 
@@ -137,15 +150,18 @@ class GPT(nn.Module):
         B, C = ids.shape
         device = ids.device
 
+        # トークン埋め込みと位置埋め込みを加算し、各位置の表現 (B, C, E) を作ります。
         pos = torch.arange(0, C, dtype=torch.long, device=device)
         emb = self.embed(ids)
         pos_emb = self.pos_embed(pos)
         x = self.dropout(emb + pos_emb)
 
+        # 各Transformerブロックを通し、最後に正規化してから語彙サイズ分のロジットを計算します。
         for block in self.blocks:
             x = block(x)
         x = self.norm(x)
 
+        # 出力の形状は (B, C, vocab_size) で、各位置の次のトークンに対するスコアです。
         logits = self.unembed(x)
         return logits
 
