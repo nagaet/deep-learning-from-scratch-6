@@ -372,21 +372,22 @@ def measure_generation_time(model, start_ids, use_cache, num_tokens=200):
     elapsed = time.time() - start_time
     return elapsed
 
-# テスト用の小さなモデルで、200トークン生成の速度を比較します。
-model = GPT(vocab_size=1000, max_context_len=256, embed_dim=384,
-            n_head=6, n_layer=6, ff_dim=1024)
+if __name__ == "__main__":
+    # テスト用の小さなモデルで、200トークン生成の速度を比較します。
+    model = GPT(vocab_size=1000, max_context_len=256, embed_dim=384,
+                n_head=6, n_layer=6, ff_dim=1024)
 
 
-# 開始トークンのIDを42に固定します。
-start_ids = torch.tensor([[42]])  # 開始トークンID
+    # 開始トークンのIDを42に固定します。
+    start_ids = torch.tensor([[42]])  # 開始トークンID
 
-# 同じ開始トークンから生成し、KV-Cacheの有無で経過時間を比較します。
-time_without = measure_generation_time(model, start_ids, use_cache=False)
-time_with = measure_generation_time(model, start_ids, use_cache=True)
-# 経過時間と、KV-Cacheなしの時間をありの時間で割った高速化率を表示します。
-print(f"KV-Cacheなし: {time_without:.2f}秒")
-print(f"KV-Cacheあり: {time_with:.2f}秒")
-print(f"高速化率: {time_without / time_with:.1f}倍")
+    # 同じ開始トークンから生成し、KV-Cacheの有無で経過時間を比較します。
+    time_without = measure_generation_time(model, start_ids, use_cache=False)
+    time_with = measure_generation_time(model, start_ids, use_cache=True)
+    # 経過時間と、KV-Cacheなしの時間をありの時間で割った高速化率を表示します。
+    print(f"KV-Cacheなし: {time_without:.2f}秒")
+    print(f"KV-Cacheあり: {time_with:.2f}秒")
+    print(f"高速化率: {time_without / time_with:.1f}倍")
 
 # 以下は、2つの生成方法が同じトークン列を返すかを確認するための参考コードです。
 """
