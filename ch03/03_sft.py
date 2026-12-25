@@ -1,3 +1,4 @@
+# このファイルでは、指示と応答のペアを使って言語モデルをSFTで学習します。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.append('.')
@@ -76,45 +77,46 @@ class SFTDataset(Dataset):
                torch.tensor(labels, dtype=torch.long)
 
 
-# トークナイザとデータセットの準備
-tokenizer = BPETokenizer.load_from(tokenizer_path)
-dataset = SFTDataset(data_path, tokenizer, context_len)
-dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+if __name__ == "__main__":
+    # トークナイザとデータセットの準備
+    tokenizer = BPETokenizer.load_from(tokenizer_path)
+    dataset = SFTDataset(data_path, tokenizer, context_len)
+    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
-# モデルとオプティマイザ
-model = GPT.load_from(pretrain_model_path, device=device)
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+    # モデルとオプティマイザ
+    model = GPT.load_from(pretrain_model_path, device=device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-# 学習ループ
-losses = []
-data_iter = cycle(dataloader)
-pbar = tqdm(range(max_iters))
+    # 学習ループ
+    losses = []
+    data_iter = cycle(dataloader)
+    pbar = tqdm(range(max_iters))
 
-for i in pbar:
-    batch_x, batch_y = next(data_iter)
-    batch_x, batch_y = batch_x.to(device), batch_y.to(device)
+    for i in pbar:
+        batch_x, batch_y = next(data_iter)
+        batch_x, batch_y = batch_x.to(device), batch_y.to(device)
 
-    logits = model(batch_x)
-    loss = F.cross_entropy(
-        logits.view(-1, logits.size(-1)),
-        batch_y.view(-1),
-        ignore_index=-100
-    )
+        logits = model(batch_x)
+        loss = F.cross_entropy(
+            logits.view(-1, logits.size(-1)),
+            batch_y.view(-1),
+            ignore_index=-100
+        )
 
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 
-    losses.append(loss.item())
-    pbar.set_postfix({'loss': f'{loss.item():.4f}'})
+        losses.append(loss.item())
+        pbar.set_postfix({'loss': f'{loss.item():.4f}'})
 
-# 結果を保存
-plt.figure(figsize=(10, 6))
-plt.plot(losses)
-plt.xlabel('Iteration')
-plt.ylabel('Loss')
-plt.grid(True)
-plt.savefig('loss_sft.png')
+    # 結果を保存
+    plt.figure(figsize=(10, 6))
+    plt.plot(losses)
+    plt.xlabel('Iteration')
+    plt.ylabel('Loss')
+    plt.grid(True)
+    plt.savefig('loss_sft.png')
 
-# モデルの保存
-model.save(sft_model_save_path)
+    # モデルの保存
+    model.save(sft_model_save_path)

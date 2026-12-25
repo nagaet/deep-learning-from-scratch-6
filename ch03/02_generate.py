@@ -1,3 +1,4 @@
+# このファイルでは、学習済みモデルを使ってプロンプトからテキストを生成します。
 import os
 import sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -58,18 +59,20 @@ def generate(model, tokenizer, prompt, max_new_tokens=1000, temperature=1.0):
     generated_text = tokenizer.decode(generated_ids[0].tolist())
     return generated_text
 
-tokenizer = BPETokenizer.load_from(tokenizer_path)
-model = GPT.load_from(model_path, device=device)
+if __name__ == "__main__":
+    # トークナイザとモデルを読み込み
+    tokenizer = BPETokenizer.load_from(tokenizer_path)
+    model = GPT.load_from(model_path, device=device)
 
-# テキスト生成
-for i in range(5):
-    print(f"--- サンプル {i+1} ---")
-    generated_text = generate(
-        model=model,
-        tokenizer=tokenizer,
-        prompt=prompt,
-        max_new_tokens=max_new_tokens,
-        temperature=temperature
-    )
-    print(generated_text)
-    print()
+    # テキスト生成
+    for i in range(5):
+        print(f"--- サンプル {i+1} ---")
+        generated_text = generate(
+            model=model,
+            tokenizer=tokenizer,
+            prompt=prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature
+        )
+        print(generated_text)
+        print()

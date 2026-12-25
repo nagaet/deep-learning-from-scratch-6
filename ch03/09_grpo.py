@@ -1,3 +1,4 @@
+# このファイルでは、生成した応答の報酬とアドバンテージを使ってGRPOで学習します。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.append('.')
@@ -144,72 +145,73 @@ epsilon = 0.2  # クリッピング範囲
 group_size = 8  # グループサイズ
 batch_size = 32
 
-# 初期化
-tokenizer = BPETokenizer.load_from(tokenizer_path)
-model = GPT.load_from(sft_model_path, device=device)
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+if __name__ == "__main__":
+    # 初期化
+    tokenizer = BPETokenizer.load_from(tokenizer_path)
+    model = GPT.load_from(sft_model_path, device=device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-old_model = GPT.load_from(sft_model_path, device=device)  # 古いモデル
-old_model.eval()
+    old_model = GPT.load_from(sft_model_path, device=device)  # 古いモデル
+    old_model.eval()
 
-dataset = GRPODataset(tokenizer)
-dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
-data_iter = cycle(dataloader)
+    dataset = GRPODataset(tokenizer)
+    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+    data_iter = cycle(dataloader)
 
-# 学習ループ
-accuracies = []
-current_accuracy = 0.0
-pbar = tqdm(range(max_iters))
+    # 学習ループ
+    accuracies = []
+    current_accuracy = 0.0
+    pbar = tqdm(range(max_iters))
 
-for i in pbar:
-    # バッチデータを取得
-    prompts, gts = next(data_iter)
+    for i in pbar:
+        # バッチデータを取得
+        prompts, gts = next(data_iter)
 
-    # 古いモデル（old_model）を更新
-    old_model.load_state_dict(model.state_dict())
+        # 古いモデル（old_model）を更新
+        old_model.load_state_dict(model.state_dict())
 
-    # 古いモデルで複数サンプルを生成し、報酬とアドバンテージを計算
-    all_prompts, all_responses, all_advantages = generate_group(
-        old_model, tokenizer, prompts, gts, group_size
-    )
+        # 古いモデルで複数サンプルを生成し、報酬とアドバンテージを計算
+        all_prompts, all_responses, all_advantages = generate_group(
+            old_model, tokenizer, prompts, gts, group_size
+        )
 
-    # バッチデータを作成
-    ids, mask = dataset.get_batch(all_prompts, all_responses, device)
-    all_advantages = all_advantages.to(device)
+        # バッチデータを作成
+        ids, mask = dataset.get_batch(all_prompts, all_responses, device)
+        all_advantages = all_advantages.to(device)
 
-    # 生成データに対して複数回更新
-    for _ in range(n_update_per_generation):
-        optimizer.zero_grad()
-        loss = grpo_loss(model, old_model, ids, mask, all_advantages, epsilon)
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)  # 勾配クリッピング
-        optimizer.step()
+        # 生成データに対して複数回更新
+        for _ in range(n_update_per_generation):
+            optimizer.zero_grad()
+            loss = grpo_loss(model, old_model, ids, mask, all_advantages, epsilon)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)  # 勾配クリッピング
+            optimizer.step()
 
-    # 定期的に評価
-    if i % eval_interval == 0:
-        model.eval()
-        correct, total = 0, 0
-        with torch.no_grad():
-            for prompt, gt in dataset.data:
-                response = generate(model, tokenizer, prompt, temperature=0)
-                reward = calculate_reward(gt, response)
-                correct += reward > 0
-                total += 1
-        model.train()
-        current_accuracy = correct / total * 100
-        accuracies.append(current_accuracy)
+        # 定期的に評価
+        if i % eval_interval == 0:
+            model.eval()
+            correct, total = 0, 0
+            with torch.no_grad():
+                for prompt, gt in dataset.data:
+                    response = generate(model, tokenizer, prompt, temperature=0)
+                    reward = calculate_reward(gt, response)
+                    correct += reward > 0
+                    total += 1
+            model.train()
+            current_accuracy = correct / total * 100
+            accuracies.append(current_accuracy)
 
-    pbar.set_postfix({'loss': f'{loss.item():.4f}', 'acc': f'{current_accuracy:.1f}%'})
+        pbar.set_postfix({'loss': f'{loss.item():.4f}', 'acc': f'{current_accuracy:.1f}%'})
 
-# 学習済みモデルを保存
-model.save(grpo_model_save_path)
+    # 学習済みモデルを保存
+    model.save(grpo_model_save_path)
 
-plt.figure()
-steps = list(range(0, len(accuracies) * eval_interval, eval_interval))
-plt.plot(steps, accuracies)
-plt.xlabel('Iteration')
-plt.ylabel('Accuracy (%)')
-plt.title('GRPO Training')
-plt.grid(True)
-plt.tight_layout()
-plt.savefig("loss_grpo.png")
+    plt.figure()
+    steps = list(range(0, len(accuracies) * eval_interval, eval_interval))
+    plt.plot(steps, accuracies)
+    plt.xlabel('Iteration')
+    plt.ylabel('Accuracy (%)')
+    plt.title('GRPO Training')
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig("loss_grpo.png")

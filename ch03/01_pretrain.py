@@ -1,3 +1,4 @@
+# このファイルでは、トークン列から次のトークンを予測するモデルを事前学習します。
 import os, sys
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 sys.path.append('.')
@@ -15,7 +16,8 @@ from codebot.utils import get_device
 # 設定
 device = get_device()
 #device = torch.device('cuda')  # DGX Spark なら基本これでOK
-print(f"Using device: {device}")
+if __name__ == "__main__":
+    print(f"Using device: {device}")
 data_path = 'codebot/tiny_codes.bin'
 tokenizer_path = 'codebot/merge_rules.pkl'
 model_save_path = 'codebot/model_pretrain.pt'
@@ -46,50 +48,51 @@ class TokenDataset(Dataset):
         y = self.tokens[idx+1:idx+self.context_len+1]
         return x, y
 
-# データ準備
-ids = np.fromfile(data_path, dtype=np.uint16)
-dataset = TokenDataset(ids, context_len)
-dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+if __name__ == "__main__":
+    # データ準備
+    ids = np.fromfile(data_path, dtype=np.uint16)
+    dataset = TokenDataset(ids, context_len)
+    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
 
-# モデル、オプティマイザ
-model = GPT(
-    vocab_size=vocab_size,
-    max_context_len=context_len,
-    embed_dim=embed_dim,
-    n_head=n_head,
-    n_layer=n_layer,
-    ff_dim=ff_dim,
-    dropout_rate=dropout_rate
-).to(device)
-optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+    # モデル、オプティマイザ
+    model = GPT(
+        vocab_size=vocab_size,
+        max_context_len=context_len,
+        embed_dim=embed_dim,
+        n_head=n_head,
+        n_layer=n_layer,
+        ff_dim=ff_dim,
+        dropout_rate=dropout_rate
+    ).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
 
-total_params = sum(p.numel() for p in model.parameters())
-print(f"パラメータ数: {total_params:,} ({total_params/1e6:.1f}M)")
+    total_params = sum(p.numel() for p in model.parameters())
+    print(f"パラメータ数: {total_params:,} ({total_params/1e6:.1f}M)")
 
-losses = []
-data_iter = cycle(dataloader)  # 無限ループ化
-pbar = tqdm(range(max_iters))
+    losses = []
+    data_iter = cycle(dataloader)  # 無限ループ化
+    pbar = tqdm(range(max_iters))
 
-for i in pbar:
-    batch_x, batch_y = next(data_iter)
-    batch_x, batch_y = batch_x.to(device), batch_y.to(device)
+    for i in pbar:
+        batch_x, batch_y = next(data_iter)
+        batch_x, batch_y = batch_x.to(device), batch_y.to(device)
 
-    logits = model(batch_x)
-    loss = F.cross_entropy(logits.view(-1, logits.size(-1)), batch_y.view(-1))
+        logits = model(batch_x)
+        loss = F.cross_entropy(logits.view(-1, logits.size(-1)), batch_y.view(-1))
 
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
 
-    losses.append(loss.item())
-    pbar.set_postfix({'loss': f'{loss.item():.4f}'})
+        losses.append(loss.item())
+        pbar.set_postfix({'loss': f'{loss.item():.4f}'})
 
-# 結果を保存
-plt.figure(figsize=(10, 6))
-plt.plot(losses)
-plt.xlabel('Iteration')
-plt.ylabel('Loss')
-plt.grid(True)
-plt.savefig('loss_pretrain.png')
+    # 結果を保存
+    plt.figure(figsize=(10, 6))
+    plt.plot(losses)
+    plt.xlabel('Iteration')
+    plt.ylabel('Loss')
+    plt.grid(True)
+    plt.savefig('loss_pretrain.png')
 
-model.save(model_save_path)
+    model.save(model_save_path)
